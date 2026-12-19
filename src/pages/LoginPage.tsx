@@ -7,7 +7,6 @@ import { AlertCircle, ArrowDown, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { ApiError } from '../services/api';
-import type { UserRole } from '../types';
 
 const HERO_IMAGE = '/src/assets/images/koonage_auth_panel_1797676434420.jpg';
 
@@ -36,8 +35,31 @@ const registerSchema = z
 type LoginFormValues = z.infer<typeof loginSchema>;
 type RegisterFormValues = z.infer<typeof registerSchema>;
 
+function GoogleIcon() {
+  return (
+    <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+      />
+    </svg>
+  );
+}
+
 export function LoginPage() {
-  const { login, register: registerAccount, enterDemo } = useAuth();
+  const { login, loginWithGoogle, register: registerAccount } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -45,7 +67,7 @@ export function LoginPage() {
   const [authTab, setAuthTab] = useState<'signin' | 'register'>('signin');
   const [serverError, setServerError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
-  const [demoLoadingRole, setDemoLoadingRole] = useState<UserRole | null>(null);
+  const [googleLoading, setGoogleLoading] = useState(false);
 
   const loginForm = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -63,28 +85,33 @@ export function LoginPage() {
     },
   });
 
-  const handleLaunchDemo = async (role: UserRole) => {
-    setServerError(null);
-    setDemoLoadingRole(role);
-    try {
-      await enterDemo(role);
-      showToast(
-        role === 'ADMINISTRATOR'
-          ? 'Exploring the operations desk in demo mode'
-          : 'Exploring the client portal in demo mode',
-        'info'
-      );
+  const navigateAfterAuth = (role: 'ADMINISTRATOR' | 'CUSTOMER') => {
+    const fromPath = (location.state as { from?: { pathname?: string } } | null)
+      ?.from?.pathname;
+    if (fromPath && !['/login', '/register'].includes(fromPath)) {
+      navigate(fromPath, { replace: true });
+    } else {
       navigate(role === 'ADMINISTRATOR' ? '/admin/dashboard' : '/dashboard', {
         replace: true,
       });
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setServerError(null);
+    setGoogleLoading(true);
+    try {
+      const user = await loginWithGoogle();
+      showToast(`Welcome, ${user.full_name}`, 'success');
+      navigateAfterAuth(user.role);
     } catch (err) {
       setServerError(
         err instanceof ApiError
           ? err.message
-          : 'Demo mode is unavailable right now.'
+          : 'Unable to sign in with Google. Please try again.'
       );
     } finally {
-      setDemoLoadingRole(null);
+      setGoogleLoading(false);
     }
   };
 
@@ -93,16 +120,7 @@ export function LoginPage() {
     try {
       const user = await login(values.email, values.password);
       showToast(`Welcome back, ${user.full_name}`, 'success');
-      const fromPath = (location.state as { from?: { pathname?: string } } | null)
-        ?.from?.pathname;
-      if (fromPath && !['/login', '/register'].includes(fromPath)) {
-        navigate(fromPath, { replace: true });
-      } else {
-        navigate(
-          user.role === 'ADMINISTRATOR' ? '/admin/dashboard' : '/dashboard',
-          { replace: true }
-        );
-      }
+      navigateAfterAuth(user.role);
     } catch (err) {
       setServerError(
         err instanceof ApiError
@@ -146,6 +164,12 @@ export function LoginPage() {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
   };
 
+  const openAuthTab = (tab: 'signin' | 'register') => {
+    setAuthTab(tab);
+    setServerError(null);
+    scrollToSection('access');
+  };
+
   return (
     <div className="min-h-screen bg-porcelain-50 text-midnight-950">
       {/* Three-zone minimal header */}
@@ -178,14 +202,7 @@ export function LoginPage() {
             </button>
             <button
               type="button"
-              onClick={() => scrollToSection('preview')}
-              className="whitespace-nowrap shrink-0 transition-colors hover:text-midnight-950"
-            >
-              Demo
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('access')}
+              onClick={() => openAuthTab('signin')}
               className="whitespace-nowrap shrink-0 transition-colors hover:text-midnight-950"
             >
               Sign in
@@ -194,11 +211,10 @@ export function LoginPage() {
 
           <button
             type="button"
-            disabled={demoLoadingRole !== null}
-            onClick={() => handleLaunchDemo('ADMINISTRATOR')}
-            className="whitespace-nowrap shrink-0 rounded-md bg-electric-400 px-4 py-2 text-xs font-bold text-midnight-950 transition-colors hover:bg-electric-500 disabled:opacity-60"
+            onClick={() => openAuthTab('register')}
+            className="whitespace-nowrap shrink-0 rounded-md bg-electric-400 px-4 py-2 text-xs font-bold text-midnight-950 transition-colors hover:bg-electric-500"
           >
-            {demoLoadingRole === 'ADMINISTRATOR' ? 'Opening...' : 'Launch Demo'}
+            Create Account
           </button>
         </div>
       </header>
@@ -224,19 +240,16 @@ export function LoginPage() {
           <div className="mt-9 flex flex-wrap items-center gap-4">
             <button
               type="button"
-              disabled={demoLoadingRole !== null}
-              onClick={() => handleLaunchDemo('ADMINISTRATOR')}
-              className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-electric-400 px-6 py-3 text-sm font-bold text-midnight-950 transition-colors hover:bg-electric-500 disabled:opacity-60"
+              onClick={() => openAuthTab('register')}
+              className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-electric-400 px-6 py-3 text-sm font-bold text-midnight-950 transition-colors hover:bg-electric-500"
             >
-              {demoLoadingRole === 'ADMINISTRATOR'
-                ? 'Opening Demo...'
-                : 'Explore Live Demo'}
+              Get Started
               <ArrowRight className="h-4 w-4" />
             </button>
 
             <button
               type="button"
-              onClick={() => scrollToSection('access')}
+              onClick={() => openAuthTab('signin')}
               className="inline-flex items-center gap-2 whitespace-nowrap rounded-md border border-porcelain-300 bg-white px-5 py-3 text-sm font-semibold text-midnight-950 transition-colors hover:border-midnight-700 hover:bg-porcelain-100/60"
             >
               Sign in or register
@@ -326,46 +339,6 @@ export function LoginPage() {
         </div>
       </section>
 
-      {/* Interactive Demo Band */}
-      <section id="preview" className="bg-midnight-950 py-16 text-porcelain-50">
-        <div className="mx-auto flex max-w-6xl flex-col gap-8 px-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="max-w-xl">
-            <p className="text-xs font-semibold tracking-wide text-violet-300">
-              No Sign-In Required
-            </p>
-            <h2 className="mt-2 font-display text-3xl font-medium tracking-tight text-porcelain-50">
-              Walk the workspace before creating an account.
-            </h2>
-            <p className="mt-3 text-sm leading-relaxed text-slate-300">
-              Open a live demo populated with realistic service requests, transition trails, internal notes, and analytics—and switch perspectives anytime inside the workspace.
-            </p>
-          </div>
-
-          <div className="flex flex-col gap-3 sm:flex-row lg:shrink-0">
-            <button
-              type="button"
-              disabled={demoLoadingRole !== null}
-              onClick={() => handleLaunchDemo('ADMINISTRATOR')}
-              className="whitespace-nowrap rounded-md bg-electric-400 px-5 py-3 text-sm font-bold text-midnight-950 transition-colors hover:bg-electric-500 disabled:opacity-60"
-            >
-              {demoLoadingRole === 'ADMINISTRATOR'
-                ? 'Opening...'
-                : 'Preview Operations Desk'}
-            </button>
-            <button
-              type="button"
-              disabled={demoLoadingRole !== null}
-              onClick={() => handleLaunchDemo('CUSTOMER')}
-              className="whitespace-nowrap rounded-md border border-midnight-700 bg-midnight-900 px-5 py-3 text-sm font-semibold text-porcelain-50 transition-colors hover:border-violet-400 hover:bg-midnight-800 disabled:opacity-60"
-            >
-              {demoLoadingRole === 'CUSTOMER'
-                ? 'Opening...'
-                : 'Preview Client Portal'}
-            </button>
-          </div>
-        </div>
-      </section>
-
       {/* Sign In / Create Account section pushed gracefully below */}
       <section id="access" className="py-20">
         <div className="mx-auto grid max-w-6xl grid-cols-1 gap-12 px-6 lg:grid-cols-12 lg:items-start">
@@ -377,7 +350,7 @@ export function LoginPage() {
               Step into your workspace.
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-slate-600">
-              Sign in to manage active service requests, or register a new customer account to raise tickets directly with the Koonage operations team.
+              Sign in with Google or your work email to manage active service requests, or register a new customer account to raise tickets directly with the Koonage operations team.
             </p>
           </div>
 
@@ -424,6 +397,22 @@ export function LoginPage() {
                   <span>{serverError}</span>
                 </div>
               )}
+
+              <button
+                type="button"
+                disabled={googleLoading}
+                onClick={handleGoogleSignIn}
+                className="flex w-full items-center justify-center gap-2.5 rounded-md border border-porcelain-300 bg-white px-4 py-2.5 text-sm font-semibold text-midnight-950 transition-colors hover:border-midnight-700 hover:bg-porcelain-50 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <GoogleIcon />
+                <span>{googleLoading ? 'Connecting...' : 'Continue with Google'}</span>
+              </button>
+
+              <div className="my-5 flex items-center gap-3">
+                <div className="h-px flex-1 bg-porcelain-200" />
+                <span className="text-xs font-medium text-slate-400">or with email</span>
+                <div className="h-px flex-1 bg-porcelain-200" />
+              </div>
 
               {authTab === 'signin' ? (
                 <form

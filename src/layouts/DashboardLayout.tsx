@@ -18,7 +18,6 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { useToast } from '../contexts/ToastContext';
 import { notificationsApi } from '../services/api';
 import { formatRelativeTime } from '../utils/format';
 import { UserAvatar } from '../components/UserAvatar';
@@ -62,8 +61,7 @@ export function DashboardLayout({
   actions?: ReactNode;
   children: ReactNode;
 }) {
-  const { user, isDemo, enterDemo, logout } = useAuth();
-  const { showToast } = useToast();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -72,7 +70,6 @@ export function DashboardLayout({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [switchingDemo, setSwitchingDemo] = useState(false);
 
   const notifRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -119,25 +116,6 @@ export function DashboardLayout({
   const handleSignOut = async () => {
     await logout();
     navigate('/login');
-  };
-
-  const handleSwitchDemoRole = async () => {
-    const nextRole = isAdmin ? 'CUSTOMER' : 'ADMINISTRATOR';
-    setSwitchingDemo(true);
-    try {
-      await enterDemo(nextRole);
-      showToast(
-        nextRole === 'ADMINISTRATOR'
-          ? 'Switched to Operations Desk view'
-          : 'Switched to Client Portal view',
-        'info'
-      );
-      navigate(nextRole === 'ADMINISTRATOR' ? '/admin/dashboard' : '/dashboard', {
-        replace: true,
-      });
-    } finally {
-      setSwitchingDemo(false);
-    }
   };
 
   const renderSidebarContent = (isMobile = false) => (
@@ -269,38 +247,6 @@ export function DashboardLayout({
 
       {/* Main content shell */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {isDemo && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-violet-200 bg-violet-50 px-4 py-2 text-xs text-midnight-950 lg:px-6">
-            <p>
-              <span className="font-semibold text-violet-800">Demo mode</span> · Viewing as{' '}
-              <span className="font-medium">
-                {isAdmin ? 'Operations Administrator' : 'Client Portal User'}
-              </span>
-            </p>
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                disabled={switchingDemo}
-                onClick={handleSwitchDemoRole}
-                className="font-semibold text-violet-700 underline underline-offset-2 hover:text-violet-900 disabled:opacity-60"
-              >
-                {switchingDemo
-                  ? 'Switching...'
-                  : isAdmin
-                    ? 'Switch to Client View'
-                    : 'Switch to Admin View'}
-              </button>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="rounded border border-violet-200 bg-white px-2.5 py-1 font-medium text-midnight-950 hover:bg-violet-100/60"
-              >
-                Exit demo
-              </button>
-            </div>
-          </div>
-        )}
-
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-porcelain-200 bg-white px-4 lg:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
@@ -462,7 +408,7 @@ export function DashboardLayout({
                         className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-red-600 hover:bg-red-50"
                       >
                         <LogOut className="h-4 w-4" />
-                        {isDemo ? 'Exit Demo' : 'Sign Out'}
+                        Sign Out
                       </button>
                     </div>
                   </div>

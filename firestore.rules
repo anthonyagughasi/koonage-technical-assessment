@@ -1,0 +1,507 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Reusable Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'anthonyagughasi@gmail.com';
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        isBootstrappedAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidPriority(val) {
+      return val is string && val in ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
+    }
+
+    function isValidStatus(val) {
+      return val is string && val in ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'ON_HOLD', 'RESOLVED', 'CLOSED'];
+    }
+
+    function isValidRole(val) {
+      return val is string && val in ['CUSTOMER', 'ADMINISTRATOR'];
+    }
+
+    function isNullableString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isNullableId(val) {
+      return val == null || isValidId(val);
+    }
+
+    function isNullableTimestamp(val) {
+      return val == null || val is timestamp;
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidProfile(data) {
+      return data.keys().hasAll([
+          'full_name', 'email', 'role', 'company', 'phone',
+          'avatar_url', 'is_active', 'created_at', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'full_name', 'email', 'role', 'company', 'phone',
+          'avatar_url', 'is_active', 'created_at', 'updated_at'
+        ])
+        && data.full_name is string && data.full_name.size() >= 2 && data.full_name.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && isValidRole(data.role)
+        && data.company is string && data.company.size() <= 120
+        && data.phone is string && data.phone.size() <= 40
+        && isNullableString(data.avatar_url, 500)
+        && data.is_active is bool
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['granted_by', 'email', 'created_at'])
+        && data.keys().hasOnly(['granted_by', 'email', 'created_at'])
+        && isValidId(data.granted_by)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.created_at is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['name', 'description', 'is_active', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['name', 'description', 'is_active', 'created_at', 'updated_at'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.description is string && data.description.size() <= 300
+        && data.is_active is bool
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidServiceRequest(data) {
+      return data.keys().hasAll([
+          'request_number', 'title', 'description', 'category_id', 'category_name',
+          'priority', 'status', 'customer_id', 'customer_name', 'customer_email',
+          'customer_company', 'customer_avatar_url', 'assigned_admin_id',
+          'assigned_admin_name', 'assigned_admin_email', 'assigned_admin_avatar_url',
+          'comment_count', 'created_at', 'updated_at', 'resolved_at'
+        ])
+        && data.keys().hasOnly([
+          'request_number', 'title', 'description', 'category_id', 'category_name',
+          'priority', 'status', 'customer_id', 'customer_name', 'customer_email',
+          'customer_company', 'customer_avatar_url', 'assigned_admin_id',
+          'assigned_admin_name', 'assigned_admin_email', 'assigned_admin_avatar_url',
+          'comment_count', 'created_at', 'updated_at', 'resolved_at'
+        ])
+        && data.request_number is string
+        && data.request_number.size() >= 8 && data.request_number.size() <= 24
+        && data.request_number.matches('^KNG-[0-9]{4}-[0-9]{4,}$')
+        && data.title is string && data.title.size() >= 4 && data.title.size() <= 160
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 4000
+        && isValidId(data.category_id)
+        && data.category_name is string && data.category_name.size() >= 1 && data.category_name.size() <= 80
+        && isValidPriority(data.priority)
+        && isValidStatus(data.status)
+        && isValidId(data.customer_id)
+        && data.customer_name is string && data.customer_name.size() >= 1 && data.customer_name.size() <= 100
+        && data.customer_email is string && data.customer_email.size() <= 160
+        && data.customer_company is string && data.customer_company.size() <= 120
+        && isNullableString(data.customer_avatar_url, 500)
+        && isNullableId(data.assigned_admin_id)
+        && isNullableString(data.assigned_admin_name, 100)
+        && isNullableString(data.assigned_admin_email, 160)
+        && isNullableString(data.assigned_admin_avatar_url, 500)
+        && data.comment_count is int && data.comment_count >= 0 && data.comment_count <= 100000
+        && data.created_at is timestamp
+        && data.updated_at is timestamp
+        && isNullableTimestamp(data.resolved_at);
+    }
+
+    function isValidStatusHistory(data) {
+      return data.keys().hasAll([
+          'request_id', 'customer_id', 'previous_status', 'new_status',
+          'changed_by', 'changed_by_name', 'changed_by_role', 'comment', 'created_at'
+        ])
+        && data.keys().hasOnly([
+          'request_id', 'customer_id', 'previous_status', 'new_status',
+          'changed_by', 'changed_by_name', 'changed_by_role', 'comment', 'created_at'
+        ])
+        && isValidId(data.request_id)
+        && isValidId(data.customer_id)
+        && (data.previous_status == null || isValidStatus(data.previous_status))
+        && isValidStatus(data.new_status)
+        && isValidId(data.changed_by)
+        && data.changed_by_name is string && data.changed_by_name.size() >= 1 && data.changed_by_name.size() <= 100
+        && isValidRole(data.changed_by_role)
+        && data.comment is string && data.comment.size() <= 1000
+        && data.created_at is timestamp;
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll([
+          'request_id', 'customer_id', 'author_id', 'author_name', 'author_role',
+          'author_avatar_url', 'content', 'visibility', 'created_at', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'request_id', 'customer_id', 'author_id', 'author_name', 'author_role',
+          'author_avatar_url', 'content', 'visibility', 'created_at', 'updated_at'
+        ])
+        && isValidId(data.request_id)
+        && isValidId(data.customer_id)
+        && isValidId(data.author_id)
+        && data.author_name is string && data.author_name.size() >= 1 && data.author_name.size() <= 100
+        && isValidRole(data.author_role)
+        && isNullableString(data.author_avatar_url, 500)
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 3000
+        && data.visibility is string && data.visibility in ['PUBLIC', 'INTERNAL']
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'user_id', 'request_id', 'request_number', 'title', 'message', 'is_read', 'created_at'
+        ])
+        && data.keys().hasOnly([
+          'user_id', 'request_id', 'request_number', 'title', 'message', 'is_read', 'created_at'
+        ])
+        && isValidId(data.user_id)
+        && isNullableId(data.request_id)
+        && isNullableString(data.request_number, 24)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
+        && data.is_read is bool
+        && data.created_at is timestamp;
+    }
+
+    function isValidCounter(data) {
+      return data.keys().hasAll(['year', 'last_value'])
+        && data.keys().hasOnly(['year', 'last_value'])
+        && data.year is int && data.year >= 2020 && data.year <= 2100
+        && data.last_value is int && data.last_value >= 1 && data.last_value <= 10000000;
+    }
+
+    function isValidSeedMarker(data) {
+      return data.keys().hasAll(['seeded_by', 'seeded_at'])
+        && data.keys().hasOnly(['seeded_by', 'seeded_at'])
+        && isValidId(data.seeded_by)
+        && data.seeded_at is timestamp;
+    }
+
+    // ---------- /profiles/{userId} (PII Isolated) ----------
+    match /profiles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidProfile(incoming())
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time
+        && incoming().is_active == true
+        && (
+          (incoming().role == 'CUSTOMER') ||
+          (incoming().role == 'ADMINISTRATOR' && isAdmin())
+        );
+      allow update: if isValidId(userId)
+        && isSignedIn()
+        && isValidProfile(incoming())
+        && incoming().created_at == existing().created_at
+        && incoming().updated_at == request.time
+        && incoming().email == existing().email
+        && (
+          (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().is_active == existing().is_active
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'full_name', 'company', 'phone', 'avatar_url', 'updated_at'
+            ])
+          ) ||
+          (
+            isAdmin()
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'full_name', 'company', 'phone', 'avatar_url', 'is_active', 'updated_at'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ---------- /admins/{userId} (Trusted RBAC Source of Truth) ----------
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isAdmin()
+        && isValidAdminMarker(incoming())
+        && incoming().granted_by == request.auth.uid
+        && incoming().created_at == request.time;
+      allow update: if false;
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+    }
+
+    // ---------- /categories/{categoryId} ----------
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(categoryId)
+        && isAdmin()
+        && isValidCategory(incoming())
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time;
+      allow update: if isValidId(categoryId)
+        && isAdmin()
+        && isValidCategory(incoming())
+        && incoming().created_at == existing().created_at
+        && incoming().updated_at == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'description', 'is_active', 'updated_at'
+        ]);
+      allow delete: if isValidId(categoryId) && isAdmin();
+    }
+
+    // ---------- /serviceRequests/{requestId} ----------
+    match /serviceRequests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (
+        existing().customer_id == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().customer_id == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(requestId)
+        && isSignedIn()
+        && isValidServiceRequest(incoming())
+        && incoming().customer_id == request.auth.uid
+        && incoming().status == 'OPEN'
+        && incoming().assigned_admin_id == null
+        && incoming().assigned_admin_name == null
+        && incoming().assigned_admin_email == null
+        && incoming().assigned_admin_avatar_url == null
+        && incoming().comment_count == 0
+        && incoming().resolved_at == null
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time
+        && exists(/databases/$(database)/documents/categories/$(incoming().category_id));
+      allow update: if isValidId(requestId)
+        && isSignedIn()
+        && isValidServiceRequest(incoming())
+        && incoming().created_at == existing().created_at
+        && incoming().customer_id == existing().customer_id
+        && incoming().request_number == existing().request_number
+        && incoming().updated_at == request.time
+        && (
+          // Admin full lifecycle updates (action-scoped keys)
+          (
+            isAdmin()
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'assigned_admin_id', 'assigned_admin_name', 'assigned_admin_email',
+                'assigned_admin_avatar_url', 'status', 'updated_at', 'resolved_at'
+              ]) ||
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'resolved_at', 'updated_at'
+              ]) ||
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'priority', 'updated_at'
+              ]) ||
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'comment_count', 'updated_at'
+              ]) ||
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'description', 'category_id', 'category_name', 'priority', 'updated_at'
+              ])
+            )
+          ) ||
+          // Customer editing own non-CLOSED ticket details
+          (
+            existing().customer_id == request.auth.uid
+            && existing().status != 'CLOSED'
+            && incoming().status == existing().status
+            && incoming().resolved_at == existing().resolved_at
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'category_id', 'category_name', 'priority', 'updated_at'
+            ])
+            && exists(/databases/$(database)/documents/categories/$(incoming().category_id))
+          ) ||
+          // Customer incrementing comment_count when posting own public comment
+          (
+            existing().customer_id == request.auth.uid
+            && incoming().comment_count == existing().comment_count + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'comment_count', 'updated_at'
+            ])
+          ) ||
+          // Customer explicit reopen of CLOSED or RESOLVED ticket
+          (
+            existing().customer_id == request.auth.uid
+            && existing().status in ['RESOLVED', 'CLOSED']
+            && incoming().status == 'OPEN'
+            && incoming().resolved_at == null
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'resolved_at', 'updated_at'
+            ])
+          )
+        );
+      allow delete: if isValidId(requestId) && isSignedIn() && (
+        isAdmin() ||
+        (existing().customer_id == request.auth.uid && existing().status == 'OPEN')
+      );
+    }
+
+    // ---------- /requestStatusHistory/{historyId} (Immutable Audit Log) ----------
+    match /requestStatusHistory/{historyId} {
+      allow get: if isValidId(historyId) && isSignedIn() && (
+        existing().customer_id == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().customer_id == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(historyId)
+        && isSignedIn()
+        && isValidStatusHistory(incoming())
+        && incoming().changed_by == request.auth.uid
+        && incoming().created_at == request.time
+        && existsAfter(/databases/$(database)/documents/serviceRequests/$(incoming().request_id))
+        && getAfter(/databases/$(database)/documents/serviceRequests/$(incoming().request_id)).data.customer_id == incoming().customer_id
+        && (
+          (isAdmin() && incoming().changed_by_role == 'ADMINISTRATOR') ||
+          (
+            incoming().changed_by_role == 'CUSTOMER'
+            && incoming().customer_id == request.auth.uid
+          )
+        );
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ---------- /requestComments/{commentId} (Internal Note Isolation) ----------
+    match /requestComments/{commentId} {
+      allow get: if isValidId(commentId) && isSignedIn() && (
+        isAdmin() ||
+        (existing().customer_id == request.auth.uid && existing().visibility == 'PUBLIC')
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (existing().customer_id == request.auth.uid && existing().visibility == 'PUBLIC')
+      );
+      allow create: if isValidId(commentId)
+        && isSignedIn()
+        && isValidComment(incoming())
+        && incoming().author_id == request.auth.uid
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time
+        && exists(/databases/$(database)/documents/serviceRequests/$(incoming().request_id))
+        && get(/databases/$(database)/documents/serviceRequests/$(incoming().request_id)).data.customer_id == incoming().customer_id
+        && (
+          (isAdmin() && incoming().author_role == 'ADMINISTRATOR') ||
+          (
+            incoming().author_role == 'CUSTOMER'
+            && incoming().customer_id == request.auth.uid
+            && incoming().visibility == 'PUBLIC'
+          )
+        );
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ---------- /notifications/{notificationId} ----------
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (
+        existing().user_id == request.auth.uid ||
+        (isAdmin() && existing().user_id == 'ADMIN_QUEUE')
+      );
+      allow list: if isSignedIn() && (
+        existing().user_id == request.auth.uid ||
+        (isAdmin() && existing().user_id == 'ADMIN_QUEUE')
+      );
+      allow create: if isValidId(notificationId)
+        && isSignedIn()
+        && isValidNotification(incoming())
+        && incoming().is_read == false
+        && incoming().created_at == request.time
+        && (
+          isAdmin() ||
+          incoming().user_id == 'ADMIN_QUEUE' ||
+          incoming().user_id == request.auth.uid ||
+          (
+            incoming().request_id != null
+            && existsAfter(/databases/$(database)/documents/serviceRequests/$(incoming().request_id))
+            && getAfter(/databases/$(database)/documents/serviceRequests/$(incoming().request_id)).data.customer_id == request.auth.uid
+            && getAfter(/databases/$(database)/documents/serviceRequests/$(incoming().request_id)).data.assigned_admin_id == incoming().user_id
+          )
+        );
+      allow update: if isValidId(notificationId)
+        && isSignedIn()
+        && isValidNotification(incoming())
+        && incoming().user_id == existing().user_id
+        && incoming().request_id == existing().request_id
+        && incoming().request_number == existing().request_number
+        && incoming().title == existing().title
+        && incoming().message == existing().message
+        && incoming().created_at == existing().created_at
+        && incoming().diff(existing()).affectedKeys().hasOnly(['is_read'])
+        && (
+          existing().user_id == request.auth.uid ||
+          (isAdmin() && existing().user_id == 'ADMIN_QUEUE')
+        );
+      allow delete: if false;
+    }
+
+    // ---------- /counters/{yearId} (Monotonic Request Number Sequence) ----------
+    match /counters/{yearId} {
+      allow get: if isValidId(yearId) && isSignedIn();
+      allow list: if false;
+      allow create: if isValidId(yearId)
+        && yearId.matches('^20[2-9][0-9]$')
+        && isSignedIn()
+        && isValidCounter(incoming())
+        && incoming().last_value == 1;
+      allow update: if isValidId(yearId)
+        && isSignedIn()
+        && isValidCounter(incoming())
+        && incoming().year == existing().year
+        && incoming().last_value == existing().last_value + 1
+        && incoming().diff(existing()).affectedKeys().hasOnly(['last_value']);
+      allow delete: if false;
+    }
+
+    // ---------- /meta/{docId} (One-time Seed Sentinel) ----------
+    match /meta/{docId} {
+      allow get: if isValidId(docId) && isSignedIn();
+      allow list: if false;
+      allow create: if isValidId(docId)
+        && isAdmin()
+        && isValidSeedMarker(incoming())
+        && incoming().seeded_by == request.auth.uid
+        && incoming().seeded_at == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

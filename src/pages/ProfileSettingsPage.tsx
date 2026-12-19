@@ -3,12 +3,16 @@ import { DashboardLayout } from '../layouts/DashboardLayout';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { ApiError, authApi } from '../services/api';
+import { auth } from '../lib/firebase';
 import { UserAvatar } from '../components/UserAvatar';
 
 export function ProfileSettingsPage() {
   const { user, setUser } = useAuth();
   const { showToast } = useToast();
   const isAdmin = user?.role === 'ADMINISTRATOR';
+  const hasPasswordProvider = Boolean(
+    auth.currentUser?.providerData.some((p) => p.providerId === 'password')
+  );
 
   const [fullName, setFullName] = useState(user?.full_name || '');
   const [company, setCompany] = useState(user?.company || '');
@@ -159,73 +163,81 @@ export function ProfileSettingsPage() {
 
         <section className="rounded-lg border border-porcelain-200 bg-white p-6">
           <h2 className="text-base font-semibold text-slate-900">Change Password</h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Changing your password signs out any other active browser sessions.
-          </p>
+          {hasPasswordProvider ? (
+            <>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Verify your current password to set a new password for your Firebase account.
+              </p>
 
-          <form onSubmit={handlePasswordSubmit} className="mt-5 space-y-4">
-            <div className="max-w-sm">
-              <label
-                htmlFor="cur-pass"
-                className="block text-sm font-medium text-slate-700"
-              >
-                Current password
-              </label>
-              <input
-                id="cur-pass"
-                type="password"
-                required
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                className="mt-1.5 block w-full rounded-md border border-slate-300 px-3.5 py-2 text-sm focus:border-violet-600 focus:outline-none"
-              />
-            </div>
+              <form onSubmit={handlePasswordSubmit} className="mt-5 space-y-4">
+                <div className="max-w-sm">
+                  <label
+                    htmlFor="cur-pass"
+                    className="block text-sm font-medium text-slate-700"
+                  >
+                    Current password
+                  </label>
+                  <input
+                    id="cur-pass"
+                    type="password"
+                    required
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    className="mt-1.5 block w-full rounded-md border border-slate-300 px-3.5 py-2 text-sm focus:border-violet-600 focus:outline-none"
+                  />
+                </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="new-pass"
-                  className="block text-sm font-medium text-slate-700"
-                >
-                  New password
-                </label>
-                <input
-                  id="new-pass"
-                  type="password"
-                  required
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="mt-1.5 block w-full rounded-md border border-slate-300 px-3.5 py-2 text-sm focus:border-violet-600 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="conf-pass"
-                  className="block text-sm font-medium text-slate-700"
-                >
-                  Confirm new password
-                </label>
-                <input
-                  id="conf-pass"
-                  type="password"
-                  required
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="mt-1.5 block w-full rounded-md border border-slate-300 px-3.5 py-2 text-sm focus:border-violet-600 focus:outline-none"
-                />
-              </div>
-            </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="new-pass"
+                      className="block text-sm font-medium text-slate-700"
+                    >
+                      New password
+                    </label>
+                    <input
+                      id="new-pass"
+                      type="password"
+                      required
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="mt-1.5 block w-full rounded-md border border-slate-300 px-3.5 py-2 text-sm focus:border-violet-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="conf-pass"
+                      className="block text-sm font-medium text-slate-700"
+                    >
+                      Confirm new password
+                    </label>
+                    <input
+                      id="conf-pass"
+                      type="password"
+                      required
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      className="mt-1.5 block w-full rounded-md border border-slate-300 px-3.5 py-2 text-sm focus:border-violet-600 focus:outline-none"
+                    />
+                  </div>
+                </div>
 
-            <div className="flex justify-end pt-2">
-              <button
-                type="submit"
-                disabled={savingPassword}
-                className="rounded-md bg-midnight-950 px-5 py-2 text-sm font-semibold text-white hover:bg-midnight-900 disabled:opacity-60"
-              >
-                {savingPassword ? 'Updating...' : 'Update password'}
-              </button>
-            </div>
-          </form>
+                <div className="flex justify-end pt-2">
+                  <button
+                    type="submit"
+                    disabled={savingPassword}
+                    className="rounded-md bg-midnight-950 px-5 py-2 text-sm font-semibold text-white hover:bg-midnight-900 disabled:opacity-60"
+                  >
+                    {savingPassword ? 'Updating...' : 'Update password'}
+                  </button>
+                </div>
+              </form>
+            </>
+          ) : (
+            <p className="mt-2 text-sm text-slate-600">
+              You signed in with Google. Password management is handled directly through your Google account settings.
+            </p>
+          )}
         </section>
       </div>
     </DashboardLayout>

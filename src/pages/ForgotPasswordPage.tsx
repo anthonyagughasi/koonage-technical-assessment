@@ -14,7 +14,6 @@ const schema = z.object({
 export function ForgotPasswordPage() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
-  const [previewToken, setPreviewToken] = useState<string | null>(null);
 
   const {
     register,
@@ -28,12 +27,11 @@ export function ForgotPasswordPage() {
   const onSubmit = async (values: { email: string }) => {
     setServerError(null);
     try {
-      const data = await authApi.forgotPassword(values.email);
+      await authApi.forgotPassword(values.email);
       setSubmitted(true);
-      setPreviewToken(data.reset_token_preview || null);
     } catch (err) {
       setServerError(
-        err instanceof ApiError ? err.message : 'Unable to request password reset.'
+        err instanceof ApiError ? err.message : 'Unable to send password reset email.'
       );
     }
   };
@@ -41,34 +39,19 @@ export function ForgotPasswordPage() {
   return (
     <AuthLayout
       title="Reset your password"
-      subtitle="Enter your email address to generate a secure single-use reset link."
+      subtitle="Enter your email address and we will send a secure password reset link."
     >
       {submitted ? (
         <div className="space-y-4">
           <div className="flex items-start gap-2.5 rounded-md border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
             <div>
-              <p className="font-medium">Reset request recorded</p>
+              <p className="font-medium">Reset email sent</p>
               <p className="mt-1 text-xs text-emerald-800">
-                If an active account matches that email address, a reset link has been generated and expires in 60 minutes.
+                If an account matches that email address, Firebase Authentication has sent a password reset link to your inbox.
               </p>
             </div>
           </div>
-
-          {previewToken && (
-            <div className="rounded-md border border-porcelain-200 bg-porcelain-50 p-4 text-xs text-slate-700">
-              <p className="font-semibold text-slate-900">Local reset link preview</p>
-              <p className="mt-1 text-slate-600">
-                Email delivery is not configured in local mode. Use the link below to finish resetting your password:
-              </p>
-              <Link
-                to={`/reset-password?token=${encodeURIComponent(previewToken)}`}
-                className="mt-3 inline-flex rounded-md bg-electric-400 px-3.5 py-2 text-xs font-semibold text-midnight-950 hover:bg-electric-500"
-              >
-                Open Reset Password Form
-              </Link>
-            </div>
-          )}
 
           <p className="text-center text-sm text-slate-600">
             <Link to="/login" className="font-semibold text-violet-700 hover:text-violet-900">
@@ -114,7 +97,7 @@ export function ForgotPasswordPage() {
               disabled={isSubmitting}
               className="flex w-full items-center justify-center rounded-md bg-electric-400 px-4 py-2.5 text-sm font-semibold text-midnight-950 transition-colors hover:bg-electric-500 disabled:opacity-60"
             >
-              {isSubmitting ? 'Generating link...' : 'Send reset instructions'}
+              {isSubmitting ? 'Sending reset link...' : 'Send reset instructions'}
             </button>
           </form>
 

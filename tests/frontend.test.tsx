@@ -3,15 +3,83 @@ import '@testing-library/jest-dom/vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PriorityText, StatusText } from '../src/components/StatusLabel';
 import { EmptyState } from '../src/components/EmptyState';
 import { Pagination } from '../src/components/Pagination';
+import { ErrorBoundary } from '../src/components/ErrorBoundary';
 import { AuthProvider } from '../src/contexts/AuthContext';
 import { ToastProvider } from '../src/contexts/ToastContext';
 import { LoginPage } from '../src/pages/LoginPage';
 import { RegisterPage } from '../src/pages/RegisterPage';
-import { authApi } from '../src/services/api';
+import { ForgotPasswordPage } from '../src/pages/ForgotPasswordPage';
+import type { UserProfile } from '../src/types';
+
+const mockRegister = vi.fn();
+const mockLogin = vi.fn();
+const mockLoginWithGoogle = vi.fn();
+const mockLogout = vi.fn();
+const mockForgotPassword = vi.fn();
+const mockEnsureUserProfile = vi.fn();
+
+vi.mock('../src/lib/firebase', () => ({
+  auth: { currentUser: null },
+  db: {},
+  googleProvider: {},
+}));
+
+vi.mock('firebase/auth', () => ({
+  onAuthStateChanged: (_auth: unknown, cb: (user: null) => void) => {
+    cb(null);
+    return () => {};
+  },
+}));
+
+vi.mock('../src/services/api', () => {
+  class ApiError extends Error {
+    public readonly status: number;
+    public readonly errors: Array<{ field?: string; message: string }>;
+    constructor(
+      status: number,
+      message: string,
+      errors: Array<{ field?: string; message: string }> = []
+    ) {
+      super(message);
+      this.status = status;
+      this.errors = errors;
+    }
+  }
+
+  return {
+    ApiError,
+    ensureUserProfile: (...args: unknown[]) => mockEnsureUserProfile(...args),
+    authApi: {
+      register: (...args: unknown[]) => mockRegister(...args),
+      login: (...args: unknown[]) => mockLogin(...args),
+      loginWithGoogle: (...args: unknown[]) => mockLoginWithGoogle(...args),
+      logout: (...args: unknown[]) => mockLogout(...args),
+      forgotPassword: (...args: unknown[]) => mockForgotPassword(...args),
+    },
+  };
+});
+
+import { ApiError } from '../src/services/api';
+
+function makeUser(overrides: Partial<UserProfile> = {}): UserProfile {
+  return {
+    id: 'uid-customer-1',
+    full_name: 'Jordan Lee',
+    email: 'jordan@company.com',
+    role: 'CUSTOMER',
+    company: 'Acme',
+    phone: '',
+    avatar_url: null,
+    is_active: 1,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    ...overrides,
+  };
+}
 
 function renderWithProviders(initialEntry: string) {
   const qc = new QueryClient({
@@ -25,7 +93,9 @@ function renderWithProviders(initialEntry: string) {
             <Routes>
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
+              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
               <Route path="/dashboard" element={<div>Customer Dashboard View</div>} />
+              <Route path="/admin/dashboard" element={<div>Admin Dashboard View</div>} />
             </Routes>
           </MemoryRouter>
         </AuthProvider>
@@ -75,49 +145,57 @@ describe('UI Components', () => {
     expect(screen.getByRole('button', { name: /Next/i })).toBeEnabled();
     expect(screen.getByText('Page 1 of 3')).toBeInTheDocument();
   });
+
+  it('formats structured Firestore permission errors inside ErrorBoundary', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const ThrowingChild = () => {
+      throw new Error(
+        JSON.stringify({
+          error: 'Missing or insufficient permissions.',
+          operationType: 'list',
+          path: 'serviceRequests',
+        })
+      );
+    };
+
+    render(
+      <ErrorBoundary>
+        <ThrowingChild />
+      </ErrorBoundary>
+    );
+
+    expect(screen.getByText('Unable to display this screen')).toBeInTheDocument();
+    expect(screen.getByText(/Access denied \(list on serviceRequests\)/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Reload application/i })).toBeInTheDocument();
+    spy.mockRestore();
+  });
 });
 
-describe('Account Creation Flow', () => {
+describe('Firebase Authentication Flows', () => {
+  beforeEach(() => {
+    mockRegister.mockReset();
+    mockLogin.mockReset();
+    mockLoginWithGoogle.mockReset();
+    mockLogout.mockReset();
+    mockForgotPassword.mockReset();
+    mockEnsureUserProfile.mockReset();
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('submits the Create Account tab on LoginPage and navigates to dashboard', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input);
-      if (url.endsWith('/auth/me')) {
-        return new Response(JSON.stringify({ success: false, message: 'Not signed in', errors: [] }), {
-          status: 401,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      if (url.endsWith('/auth/register')) {
-        return new Response(
-          JSON.stringify({
-            success: true,
-            message: 'Account created successfully.',
-            data: {
-              user: {
-                id: 'u-1',
-                full_name: 'Jordan Lee',
-                email: 'jordan@company.com',
-                role: 'CUSTOMER',
-                company: 'Acme',
-                phone: '',
-                avatar_url: null,
-                is_active: 1,
-                created_at: new Date().toISOString(),
-                updated_at: new Date().toISOString(),
-              },
-              token: 'tok-123',
-              expires_at: new Date(Date.now() + 3600_000).toISOString(),
-            },
-          }),
-          { status: 201, headers: { 'Content-Type': 'application/json' } }
-        );
-      }
-      return new Response('{}', { status: 404 });
-    });
+  it('removes legacy demo mode, evaluation accounts, and API reference copy from LoginPage', () => {
+    renderWithProviders('/login');
+    expect(screen.queryByText(/Launch Demo/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Evaluation accounts/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/API Reference/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Operator access/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Continue with Google/i })).toBeInTheDocument();
+  });
+
+  it('submits the Create Account tab on LoginPage and navigates to customer dashboard', async () => {
+    mockRegister.mockResolvedValueOnce({ user: makeUser() });
 
     renderWithProviders('/login');
 
@@ -133,10 +211,7 @@ describe('Account Creation Flow', () => {
       expect(screen.getByText('Customer Dashboard View')).toBeInTheDocument();
     });
 
-    const regCall = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/auth/register'));
-    expect(regCall).toBeTruthy();
-    const sentBody = JSON.parse(String(regCall?.[1]?.body));
-    expect(sentBody).toEqual({
+    expect(mockRegister).toHaveBeenCalledWith({
       full_name: 'Jordan Lee',
       email: 'jordan@company.com',
       company: 'Acme',
@@ -144,68 +219,26 @@ describe('Account Creation Flow', () => {
     });
   });
 
-  it('surfaces clear error messages when registration hits a non-JSON 502/405 or network error', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response('<html>502 Bad Gateway</html>', { status: 502 })
-    );
-    await expect(
-      authApi.register({
-        full_name: 'Test User',
-        email: 'test@example.com',
-        password: 'Password123',
-      })
-    ).rejects.toThrow(/temporarily unavailable/i);
+  it('signs in with Google and routes administrators to /admin/dashboard', async () => {
+    mockLoginWithGoogle.mockResolvedValueOnce({
+      user: makeUser({ id: 'uid-admin', role: 'ADMINISTRATOR', full_name: 'Admin User' }),
+    });
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response('<html>Method Not Allowed</html>', { status: 405 })
-    );
-    await expect(
-      authApi.register({
-        full_name: 'Test User',
-        email: 'test@example.com',
-        password: 'Password123',
-      })
-    ).rejects.toThrow(/HTTP 405/i);
+    renderWithProviders('/login');
+    fireEvent.click(screen.getByRole('button', { name: /Continue with Google/i }));
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response('<!doctype html><html></html>', { status: 200 })
-    );
-    await expect(
-      authApi.register({
-        full_name: 'Test User',
-        email: 'test@example.com',
-        password: 'Password123',
-      })
-    ).rejects.toThrow(/unexpected response/i);
-
-    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    await expect(
-      authApi.register({
-        full_name: 'Test User',
-        email: 'test@example.com',
-        password: 'Password123',
-      })
-    ).rejects.toThrow(/Unable to reach the server/i);
+    await waitFor(() => {
+      expect(screen.getByText('Admin Dashboard View')).toBeInTheDocument();
+    });
+    expect(mockLoginWithGoogle).toHaveBeenCalledTimes(1);
   });
 
-  it('displays conflict message when RegisterPage receives HTTP 409', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input);
-      if (url.endsWith('/auth/me')) {
-        return new Response(JSON.stringify({ success: false, message: 'Not signed in', errors: [] }), {
-          status: 401,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      return new Response(
-        JSON.stringify({
-          success: false,
-          message: 'An account with this email address already exists.',
-          errors: [],
-        }),
-        { status: 409, headers: { 'Content-Type': 'application/json' } }
-      );
-    });
+  it('displays conflict message when RegisterPage receives duplicate email error', async () => {
+    mockRegister.mockRejectedValueOnce(
+      new ApiError(409, 'An account with this email address already exists.', [
+        { field: 'email', message: 'This email address is already registered.' },
+      ])
+    );
 
     renderWithProviders('/register');
 
@@ -220,5 +253,22 @@ describe('Account Creation Flow', () => {
         screen.getByText('An account with this email address already exists.')
       ).toBeInTheDocument();
     });
+  });
+
+  it('sends password reset email via Firebase without local reset token preview', async () => {
+    mockForgotPassword.mockResolvedValueOnce({ sent: true });
+
+    renderWithProviders('/forgot-password');
+
+    fireEvent.change(screen.getByLabelText('Email address'), {
+      target: { value: 'member@company.com' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send reset instructions' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Reset email sent')).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Local reset link preview/i)).not.toBeInTheDocument();
+    expect(mockForgotPassword).toHaveBeenCalledWith('member@company.com');
   });
 });

@@ -155,7 +155,7 @@ export function CustomersPage() {
         }
         description={
           target?.is_active
-            ? 'Deactivating revokes all active sessions and prevents the customer from signing in until reactivated.'
+            ? 'Deactivating signs the customer out on their next session check and prevents access to Koonage ServiceDesk until reactivated.'
             : 'Reactivating restores the customer’s ability to sign in and manage their requests.'
         }
         confirmLabel={target?.is_active ? 'Deactivate account' : 'Reactivate account'}

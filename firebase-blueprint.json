@@ -1,0 +1,187 @@
+{
+  "entities": {
+    "Profile": {
+      "title": "Profile",
+      "description": "Authenticated user account profile for Koonage ServiceDesk.",
+      "type": "object",
+      "properties": {
+        "full_name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["CUSTOMER", "ADMINISTRATOR"] },
+        "company": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "avatar_url": { "type": ["string", "null"], "maxLength": 500 },
+        "is_active": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["full_name", "email", "role", "company", "phone", "avatar_url", "is_active", "created_at", "updated_at"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted administrator membership marker document (source of truth for RBAC).",
+      "type": "object",
+      "properties": {
+        "granted_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["granted_by", "email", "created_at"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Service request category maintained by administrators.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "is_active": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "description", "is_active", "created_at", "updated_at"]
+    },
+    "ServiceRequest": {
+      "title": "ServiceRequest",
+      "description": "Customer service request ticket with denormalized display fields for quota-efficient listing.",
+      "type": "object",
+      "properties": {
+        "request_number": { "type": "string", "minLength": 8, "maxLength": 24, "pattern": "^KNG-[0-9]{4}-[0-9]{4,}$" },
+        "title": { "type": "string", "minLength": 4, "maxLength": 160 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "category_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category_name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "priority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "URGENT"] },
+        "status": { "type": "string", "enum": ["OPEN", "ASSIGNED", "IN_PROGRESS", "ON_HOLD", "RESOLVED", "CLOSED"] },
+        "customer_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customer_name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "customer_email": { "type": "string", "maxLength": 160 },
+        "customer_company": { "type": "string", "maxLength": 120 },
+        "customer_avatar_url": { "type": ["string", "null"], "maxLength": 500 },
+        "assigned_admin_id": { "type": ["string", "null"], "maxLength": 128 },
+        "assigned_admin_name": { "type": ["string", "null"], "maxLength": 100 },
+        "assigned_admin_email": { "type": ["string", "null"], "maxLength": 160 },
+        "assigned_admin_avatar_url": { "type": ["string", "null"], "maxLength": 500 },
+        "comment_count": { "type": "integer" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "resolved_at": { "type": ["string", "null"], "format": "date-time" }
+      },
+      "required": [
+        "request_number", "title", "description", "category_id", "category_name",
+        "priority", "status", "customer_id", "customer_name", "customer_email",
+        "customer_company", "customer_avatar_url", "assigned_admin_id",
+        "assigned_admin_name", "assigned_admin_email", "assigned_admin_avatar_url",
+        "comment_count", "created_at", "updated_at", "resolved_at"
+      ]
+    },
+    "RequestStatusHistory": {
+      "title": "RequestStatusHistory",
+      "description": "Immutable audit log entry for service request lifecycle changes.",
+      "type": "object",
+      "properties": {
+        "request_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customer_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "previous_status": { "type": ["string", "null"], "enum": ["OPEN", "ASSIGNED", "IN_PROGRESS", "ON_HOLD", "RESOLVED", "CLOSED", null] },
+        "new_status": { "type": "string", "enum": ["OPEN", "ASSIGNED", "IN_PROGRESS", "ON_HOLD", "RESOLVED", "CLOSED"] },
+        "changed_by": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "changed_by_name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "changed_by_role": { "type": "string", "enum": ["CUSTOMER", "ADMINISTRATOR"] },
+        "comment": { "type": "string", "maxLength": 1000 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["request_id", "customer_id", "previous_status", "new_status", "changed_by", "changed_by_name", "changed_by_role", "comment", "created_at"]
+    },
+    "RequestComment": {
+      "title": "RequestComment",
+      "description": "Public reply or internal administrator note attached to a service request.",
+      "type": "object",
+      "properties": {
+        "request_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customer_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "author_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "author_name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "author_role": { "type": "string", "enum": ["CUSTOMER", "ADMINISTRATOR"] },
+        "author_avatar_url": { "type": ["string", "null"], "maxLength": 500 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "INTERNAL"] },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["request_id", "customer_id", "author_id", "author_name", "author_role", "author_avatar_url", "content", "visibility", "created_at", "updated_at"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification for a specific user or the administrator queue.",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "request_id": { "type": ["string", "null"], "maxLength": 128 },
+        "request_number": { "type": ["string", "null"], "maxLength": 24 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "is_read": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "request_id", "request_number", "title", "message", "is_read", "created_at"]
+    },
+    "Counter": {
+      "title": "Counter",
+      "description": "Atomic annual sequence counter for generating KNG-YYYY-XXXX request numbers.",
+      "type": "object",
+      "properties": {
+        "year": { "type": "integer" },
+        "last_value": { "type": "integer" }
+      },
+      "required": ["year", "last_value"]
+    },
+    "SeedMarker": {
+      "title": "SeedMarker",
+      "description": "Sentinel document recording that initial demo categories/data have been seeded once.",
+      "type": "object",
+      "properties": {
+        "seeded_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "seeded_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seeded_by", "seeded_at"]
+    }
+  },
+  "firestore": {
+    "/profiles/{userId}": {
+      "schema": { "$ref": "#/entities/Profile" },
+      "description": "User profiles keyed by Firebase Auth UID. Strictly isolated to owner or administrator."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted administrator membership markers controlling RBAC privileges."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Service request categories managed by administrators and readable by authenticated users."
+    },
+    "/serviceRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/ServiceRequest" },
+      "description": "Service request tickets owned by customers and triaged by administrators."
+    },
+    "/requestStatusHistory/{historyId}": {
+      "schema": { "$ref": "#/entities/RequestStatusHistory" },
+      "description": "Immutable lifecycle audit log entries linked to serviceRequests."
+    },
+    "/requestComments/{commentId}": {
+      "schema": { "$ref": "#/entities/RequestComment" },
+      "description": "Public replies and internal administrator notes linked to serviceRequests."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Targeted user notifications and administrator queue alerts."
+    },
+    "/counters/{yearId}": {
+      "schema": { "$ref": "#/entities/Counter" },
+      "description": "Per-year monotonic counter for KNG-YYYY-XXXX request numbers."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/SeedMarker" },
+      "description": "Administrative metadata including the one-time seeding sentinel document."
+    }
+  }
+}
