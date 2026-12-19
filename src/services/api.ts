@@ -44,6 +44,8 @@ export function setOnUnauthorized(cb: (() => void) | null) {
   onUnauthorizedCallback = cb;
 }
 
+const API_BASE = `${(import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '')}/api/v1`;
+
 async function apiRequest<T>(
   path: string,
   options: RequestInit & { skipAuthRedirect?: boolean } = {}
@@ -62,7 +64,7 @@ async function apiRequest<T>(
 
   let response: Response;
   try {
-    response = await fetch(`/api/v1${path}`, {
+    response = await fetch(`${API_BASE}${path}`, {
       ...rest,
       headers: reqHeaders,
       credentials: 'include',

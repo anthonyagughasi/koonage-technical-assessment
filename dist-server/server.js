@@ -12,13 +12,15 @@ var parseOrigins = (raw) => {
   if (!raw) return [];
   return raw.split(",").map((o) => o.trim()).filter(Boolean);
 };
+var isVercel = Boolean(process.env.VERCEL);
 var env = {
   nodeEnv: process.env.NODE_ENV || "development",
   isProd: process.env.NODE_ENV === "production",
   isTest: process.env.NODE_ENV === "test" || Boolean(process.env.VITEST),
+  isVercel,
   port: Number(process.env.PORT || 3e3),
-  appUrl: process.env.APP_URL || "http://localhost:3000",
-  databasePath: process.env.DATABASE_PATH || path.resolve(process.cwd(), "data", "koonage.db"),
+  appUrl: process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000"),
+  databasePath: process.env.DATABASE_PATH || (isVercel ? "/tmp/koonage.db" : path.resolve(process.cwd(), "data", "koonage.db")),
   corsOrigins: parseOrigins(process.env.CORS_ORIGINS),
   sessionTtlHours: Math.max(1, Number(process.env.SESSION_TTL_HOURS || 24)),
   seedDemoData: process.env.SEED_DEMO_DATA !== "false",
@@ -191,7 +193,11 @@ function createDatabase(filePath) {
   }
   const db = new Database(filePath);
   if (filePath !== ":memory:") {
-    db.pragma("journal_mode = WAL");
+    try {
+      db.pragma("journal_mode = WAL");
+    } catch {
+      db.pragma("journal_mode = DELETE");
+    }
   }
   db.pragma("foreign_keys = ON");
   db.pragma("busy_timeout = 5000");
@@ -2838,7 +2844,7 @@ function createApp() {
         if (env.corsOrigins.includes(origin)) return callback(null, true);
         try {
           const host = new URL(origin).host;
-          if (!env.isProd || host.startsWith("localhost") || host.startsWith("127.0.0.1") || host.endsWith(".run.app")) {
+          if (!env.isProd || host.startsWith("localhost") || host.startsWith("127.0.0.1") || host.endsWith(".run.app") || host.endsWith(".vercel.app")) {
             return callback(null, true);
           }
         } catch {

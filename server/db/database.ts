@@ -14,7 +14,11 @@ export function createDatabase(filePath: string): Database.Database {
 
   const db = new Database(filePath);
   if (filePath !== ':memory:') {
-    db.pragma('journal_mode = WAL');
+    try {
+      db.pragma('journal_mode = WAL');
+    } catch {
+      db.pragma('journal_mode = DELETE');
+    }
   }
   db.pragma('foreign_keys = ON');
   db.pragma('busy_timeout = 5000');

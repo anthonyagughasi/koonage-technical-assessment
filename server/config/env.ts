@@ -11,15 +11,20 @@ const parseOrigins = (raw: string | undefined): string[] => {
     .filter(Boolean);
 };
 
+const isVercel = Boolean(process.env.VERCEL);
+
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   isProd: process.env.NODE_ENV === 'production',
   isTest: process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST),
+  isVercel,
   port: Number(process.env.PORT || 3000),
-  appUrl: process.env.APP_URL || 'http://localhost:3000',
+  appUrl:
+    process.env.APP_URL ||
+    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000'),
   databasePath:
     process.env.DATABASE_PATH ||
-    path.resolve(process.cwd(), 'data', 'koonage.db'),
+    (isVercel ? '/tmp/koonage.db' : path.resolve(process.cwd(), 'data', 'koonage.db')),
   corsOrigins: parseOrigins(process.env.CORS_ORIGINS),
   sessionTtlHours: Math.max(1, Number(process.env.SESSION_TTL_HOURS || 24)),
   seedDemoData: process.env.SEED_DEMO_DATA !== 'false',
