@@ -135,4 +135,14 @@ describe('Firestore Security Rules Hardening', () => {
     expect(rules).toContain('incoming().last_value == existing().last_value + 1');
     expect(rules).toContain('incoming().last_value == 1');
   });
+
+  it('locks non-admin category creation strictly to canonical defaults on an unseeded database', () => {
+    const categoriesBlock =
+      rules.match(/match \/categories\/\{categoryId\} \{[\s\S]*?\n    \}/)?.[0] || '';
+    expect(rules).toContain('function isDefaultCategorySeed(categoryId, data)');
+    expect(categoriesBlock).toContain('!exists(/databases/$(database)/documents/meta/seed_v1)');
+    expect(categoriesBlock).toContain('isDefaultCategorySeed(categoryId, incoming())');
+    expect(categoriesBlock).toContain('allow update: if isValidId(categoryId)\n        && isAdmin()');
+    expect(categoriesBlock).toContain('allow delete: if isValidId(categoryId) && isAdmin();');
+  });
 });

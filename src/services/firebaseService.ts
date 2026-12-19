@@ -329,31 +329,62 @@ async function resolveTrustedRole(fbUser: User): Promise<UserRole> {
   }
 }
 
-export async function ensureDefaultCategoriesIfAdmin(profile: UserProfile): Promise<void> {
-  if (profile.role !== 'ADMINISTRATOR') return;
+let seedCategoriesPromise: Promise<void> | null = null;
+
+async function seedDefaultCategoriesInternal(
+  profile: UserProfile,
+  options: { ignoreSeedMarker?: boolean } = {}
+): Promise<void> {
   const seedRef = doc(db, 'meta', 'seed_v1');
   try {
-    const seedSnap = await getDoc(seedRef);
-    if (seedSnap.exists()) return;
+    if (!options.ignoreSeedMarker) {
+      const seedSnap = await getDoc(seedRef);
+      if (seedSnap.exists()) return;
+    }
+
+    const existingSnap = await getDocs(query(collection(db, 'categories'), limit(100)));
+    const existingIds = new Set(existingSnap.docs.map((d) => d.id));
 
     const batch = writeBatch(db);
+    let wroteAny = false;
     for (const cat of DEFAULT_CATEGORIES) {
-      batch.set(doc(db, 'categories', cat.id), {
-        name: cat.name,
-        description: cat.description,
-        is_active: true,
-        created_at: serverTimestamp(),
-        updated_at: serverTimestamp(),
-      });
+      if (!existingIds.has(cat.id)) {
+        batch.set(doc(db, 'categories', cat.id), {
+          name: cat.name,
+          description: cat.description,
+          is_active: true,
+          created_at: serverTimestamp(),
+          updated_at: serverTimestamp(),
+        });
+        wroteAny = true;
+      }
     }
-    batch.set(seedRef, {
-      seeded_by: profile.id,
-      seeded_at: serverTimestamp(),
-    });
-    await batch.commit();
+
+    if (profile.role === 'ADMINISTRATOR' && !options.ignoreSeedMarker) {
+      batch.set(seedRef, {
+        seeded_by: profile.id,
+        seeded_at: serverTimestamp(),
+      });
+      wroteAny = true;
+    }
+
+    if (wroteAny) {
+      await batch.commit();
+    }
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, 'meta/seed_v1');
+    handleFirestoreError(err, OperationType.WRITE, 'categories');
   }
+}
+
+export async function ensureDefaultCategoriesIfAdmin(
+  profile: UserProfile
+): Promise<void> {
+  if (!seedCategoriesPromise) {
+    seedCategoriesPromise = seedDefaultCategoriesInternal(profile).finally(() => {
+      seedCategoriesPromise = null;
+    });
+  }
+  await seedCategoriesPromise;
 }
 
 export async function ensureUserProfile(
@@ -380,9 +411,7 @@ export async function ensureUserProfile(
     }
     // Never elevate privileges from profile.role — always reflect trusted admin source.
     mapped.role = trustedRole;
-    if (trustedRole === 'ADMINISTRATOR') {
-      void ensureDefaultCategoriesIfAdmin(mapped);
-    }
+    await ensureDefaultCategoriesIfAdmin(mapped).catch(() => {});
     return mapped;
   }
 
@@ -438,9 +467,7 @@ export async function ensureUserProfile(
 
   const created = mapProfile(fresh.id, fresh.data() || {});
   created.role = trustedRole;
-  if (trustedRole === 'ADMINISTRATOR') {
-    void ensureDefaultCategoriesIfAdmin(created);
-  }
+  await ensureDefaultCategoriesIfAdmin(created).catch(() => {});
   return created;
 }
 
@@ -621,6 +648,10 @@ export const categoriesApi = {
     let snap;
     try {
       snap = await getDocs(query(collection(db, colPath), limit(100)));
+      if (snap.empty) {
+        await ensureDefaultCategoriesIfAdmin(profile).catch(() => {});
+        snap = await getDocs(query(collection(db, colPath), limit(100)));
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, colPath);
     }
@@ -638,6 +669,14 @@ export const categoriesApi = {
       .map((d) => mapCategory(d.id, d.data(), requestCounts?.get(d.id) ?? 0))
       .filter((c) => includeInactive || c.is_active === 1)
       .sort((a, b) => a.name.localeCompare(b.name));
+  },
+
+  seedDefaults: async (): Promise<void> => {
+    const profile = await getCurrentProfile();
+    if (profile.role !== 'ADMINISTRATOR') {
+      throw new ApiError(403, 'Only administrators can restore default categories.');
+    }
+    await seedDefaultCategoriesInternal(profile, { ignoreSeedMarker: true });
   },
 
   create: async (data: {

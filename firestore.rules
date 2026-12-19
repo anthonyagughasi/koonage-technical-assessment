@@ -267,14 +267,41 @@ service cloud.firestore {
     }
 
     // ---------- /categories/{categoryId} ----------
+    function isDefaultCategorySeed(categoryId, data) {
+      return categoryId in [
+          'cat-technical-support',
+          'cat-access-security',
+          'cat-billing-invoicing',
+          'cat-onboarding',
+          'cat-feature-request',
+          'cat-infrastructure'
+        ]
+        && data.is_active == true
+        && (
+          (categoryId == 'cat-technical-support' && data.name == 'Technical Support' && data.description == 'Platform errors, integrations, API troubleshooting, and bug reports.') ||
+          (categoryId == 'cat-access-security' && data.name == 'Access & Security' && data.description == 'Account permissions, SSO setup, password recovery, and security audits.') ||
+          (categoryId == 'cat-billing-invoicing' && data.name == 'Billing & Invoicing' && data.description == 'Subscription questions, invoice adjustments, and payment confirmations.') ||
+          (categoryId == 'cat-onboarding' && data.name == 'Onboarding & Setup' && data.description == 'Workspace provisioning, team training, and initial configuration.') ||
+          (categoryId == 'cat-feature-request' && data.name == 'Feature Request' && data.description == 'Workflow enhancements, reporting ideas, and product feedback.') ||
+          (categoryId == 'cat-infrastructure' && data.name == 'Infrastructure & SLA' && data.description == 'Uptime inquiries, maintenance windows, and performance escalations.')
+        );
+    }
+
     match /categories/{categoryId} {
       allow get: if isValidId(categoryId) && isSignedIn();
       allow list: if isSignedIn();
       allow create: if isValidId(categoryId)
-        && isAdmin()
         && isValidCategory(incoming())
         && incoming().created_at == request.time
-        && incoming().updated_at == request.time;
+        && incoming().updated_at == request.time
+        && (
+          isAdmin() ||
+          (
+            isSignedIn()
+            && !exists(/databases/$(database)/documents/meta/seed_v1)
+            && isDefaultCategorySeed(categoryId, incoming())
+          )
+        );
       allow update: if isValidId(categoryId)
         && isAdmin()
         && isValidCategory(incoming())

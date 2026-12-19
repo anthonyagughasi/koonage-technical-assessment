@@ -70,6 +70,16 @@ export function CategoriesPage() {
     },
   });
 
+  const seedMutation = useMutation({
+    mutationFn: () => categoriesApi.seedDefaults(),
+    onSuccess: () => {
+      invalidate();
+      showToast('Default categories restored', 'success');
+    },
+    onError: (err) =>
+      showToast(err instanceof ApiError ? err.message : 'Restore failed', 'error'),
+  });
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
@@ -238,6 +248,28 @@ export function CategoriesPage() {
                       </td>
                     </tr>
                   ))}
+                  {categories.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="px-5 py-10 text-center">
+                        <p className="text-sm font-medium text-slate-800">
+                          No categories created yet.
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          Add a category above or restore the standard Koonage service categories.
+                        </p>
+                        <button
+                          type="button"
+                          disabled={seedMutation.isPending}
+                          onClick={() => seedMutation.mutate()}
+                          className="mt-4 inline-flex items-center rounded-md bg-electric-400 px-4 py-2 text-xs font-semibold text-midnight-950 hover:bg-electric-500 disabled:opacity-60"
+                        >
+                          {seedMutation.isPending
+                            ? 'Restoring...'
+                            : 'Restore default categories'}
+                        </button>
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>

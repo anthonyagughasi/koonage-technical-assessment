@@ -32,7 +32,11 @@ export function CreateRequestPage() {
   const { showToast } = useToast();
   const [serverError, setServerError] = useState<string | null>(null);
 
-  const { data: categories = [], isLoading: categoriesLoading } = useQuery({
+  const {
+    data: categories = [],
+    isLoading: categoriesLoading,
+    isError: categoriesError,
+  } = useQuery({
     queryKey: ['categories', 'active'],
     queryFn: () => categoriesApi.list(false),
   });
@@ -141,6 +145,16 @@ export function CreateRequestPage() {
                     </option>
                   ))}
                 </select>
+                {categoriesError && (
+                  <p className="mt-1 text-xs text-red-600">
+                    Unable to load categories. Please refresh the page.
+                  </p>
+                )}
+                {!categoriesLoading && !categoriesError && categories.length === 0 && (
+                  <p className="mt-1 text-xs text-amber-700">
+                    No active categories are available yet. Ask an administrator to add one under Categories.
+                  </p>
+                )}
                 {errors.category_id && (
                   <p className="mt-1 text-xs text-red-600">
                     {errors.category_id.message}
