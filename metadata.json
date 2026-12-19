@@ -1,0 +1,6 @@
+{
+  "name": "Koonage ServiceDesk",
+  "description": "Enterprise service request management platform with role-based access control, full audit history, real-time analytics, and a native Node.js + SQLite REST API.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

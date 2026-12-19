@@ -1,0 +1,396 @@
+openapi: 3.0.3
+info:
+  title: Koonage ServiceDesk API
+  version: 1.0.0
+  description: RESTful API for the Koonage Service Request Management Platform featuring session authentication, role-based access control, atomic status transitions, audit history, comments, notifications, and analytics.
+servers:
+  - url: /api/v1
+    description: Versioned API base path
+security:
+  - bearerAuth: []
+  - cookieAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: koonage_session
+  schemas:
+    StandardSuccess:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        data:
+          type: object
+    StandardError:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: API health check
+      security: []
+      responses:
+        '200':
+          description: OK
+  /auth/register:
+    post:
+      tags: [Authentication]
+      summary: Register a customer account
+      description: Always assigns the CUSTOMER role regardless of client payload.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              full_name: Alex Morgan
+              email: alex@example.com
+              password: Password123
+              company: Example Corp
+      responses:
+        '201':
+          description: Customer account created
+        '409':
+          description: Email already registered
+        '422':
+          description: Validation error
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Sign in with email and password
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              email: marcus.cole@acmelogistics.com
+              password: Customer2026!
+      responses:
+        '200':
+          description: Authenticated session created
+        '401':
+          description: Invalid credentials
+  /auth/logout:
+    post:
+      tags: [Authentication]
+      summary: Revoke current session and clear cookie
+      responses:
+        '200':
+          description: Signed out
+        '401':
+          description: Unauthorized
+  /auth/me:
+    get:
+      tags: [Authentication]
+      summary: Get authenticated user profile
+      responses:
+        '200':
+          description: Current profile
+        '401':
+          description: Unauthorized
+    patch:
+      tags: [Authentication]
+      summary: Update current user profile fields
+      requestBody:
+        content:
+          application/json:
+            example:
+              full_name: Marcus Cole
+              company: Acme Logistics Ltd
+              phone: '+44 20 7946 0218'
+      responses:
+        '200':
+          description: Profile updated
+  /auth/change-password:
+    post:
+      tags: [Authentication]
+      summary: Change current user password and revoke other sessions
+      responses:
+        '200':
+          description: Password updated
+        '400':
+          description: Incorrect current password
+  /auth/forgot-password:
+    post:
+      tags: [Authentication]
+      summary: Generate single-use password reset token
+      security: []
+      requestBody:
+        content:
+          application/json:
+            example:
+              email: marcus.cole@acmelogistics.com
+      responses:
+        '200':
+          description: Neutral response confirming reset processing
+  /auth/reset-password:
+    post:
+      tags: [Authentication]
+      summary: Reset password using valid reset token
+      security: []
+      responses:
+        '200':
+          description: Password reset completed
+        '400':
+          description: Invalid or expired token
+  /requests:
+    get:
+      tags: [Service Requests]
+      summary: Search, filter, sort, and paginate service requests
+      description: Customers only receive their own requests; administrators receive all requests.
+      parameters:
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [OPEN, ASSIGNED, IN_PROGRESS, ON_HOLD, RESOLVED, CLOSED] }
+        - name: priority
+          in: query
+          schema: { type: string, enum: [LOW, MEDIUM, HIGH, URGENT] }
+        - name: category_id
+          in: query
+          schema: { type: string }
+        - name: assigned_admin_id
+          in: query
+          schema: { type: string }
+        - name: unassigned
+          in: query
+          schema: { type: boolean }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: page_size
+          in: query
+          schema: { type: integer, default: 10 }
+      responses:
+        '200':
+          description: Paginated list of requests
+    post:
+      tags: [Service Requests]
+      summary: Create a new service request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              title: Webhook delivery timeout
+              description: Dispatch webhook endpoint returns HTTP 504 on 15% of requests.
+              category_id: 33333333-3333-4333-8333-333333333301
+              priority: HIGH
+      responses:
+        '201':
+          description: Service request created with initial OPEN audit record
+        '422':
+          description: Validation error
+  /requests/{id}:
+    get:
+      tags: [Service Requests]
+      summary: Retrieve service request details
+      responses:
+        '200':
+          description: Service request found
+        '403':
+          description: Forbidden (customer accessing another customer's request)
+        '404':
+          description: Not found
+    patch:
+      tags: [Service Requests]
+      summary: Update permitted fields on a service request
+      responses:
+        '200':
+          description: Updated
+        '403':
+          description: Forbidden
+        '409':
+          description: Resolved or closed requests cannot be edited by customers
+    delete:
+      tags: [Service Requests]
+      summary: Delete a service request (admin or customer on OPEN status)
+      responses:
+        '204':
+          description: Deleted
+        '403':
+          description: Forbidden
+  /requests/{id}/assign:
+    patch:
+      tags: [Request Administration]
+      summary: Assign or reassign request to an administrator (Admin only)
+      requestBody:
+        content:
+          application/json:
+            example:
+              assigned_admin_id: 11111111-1111-4111-8111-111111111101
+              comment: Assigned for triage
+      responses:
+        '200':
+          description: Assignment updated and history recorded
+        '403':
+          description: Admin role required
+  /requests/{id}/status:
+    patch:
+      tags: [Request Administration]
+      summary: Transition request status via state machine (Admin only)
+      description: Closed requests require reopen=true and an explanatory comment.
+      requestBody:
+        content:
+          application/json:
+            example:
+              status: IN_PROGRESS
+              comment: Investigating root cause
+              reopen: false
+      responses:
+        '200':
+          description: Status transitioned atomically with history row
+        '409':
+          description: Invalid status transition
+  /requests/{id}/priority:
+    patch:
+      tags: [Request Administration]
+      summary: Update request priority (Admin only)
+      requestBody:
+        content:
+          application/json:
+            example:
+              priority: URGENT
+      responses:
+        '200':
+          description: Priority updated
+  /requests/{id}/history:
+    get:
+      tags: [Request History & Comments]
+      summary: Retrieve status change audit trail for a request
+      responses:
+        '200':
+          description: Chronological status history
+  /requests/{id}/comments:
+    get:
+      tags: [Request History & Comments]
+      summary: Retrieve comments (INTERNAL notes filtered out for customers)
+      responses:
+        '200':
+          description: List of visible comments
+    post:
+      tags: [Request History & Comments]
+      summary: Add a public reply or internal note (Admin only for INTERNAL)
+      requestBody:
+        content:
+          application/json:
+            example:
+              content: We are reviewing the gateway logs now.
+              visibility: PUBLIC
+      responses:
+        '201':
+          description: Comment posted
+        '403':
+          description: Customers cannot post INTERNAL notes
+  /dashboard/admin:
+    get:
+      tags: [Dashboards]
+      summary: Administrator metrics, breakdowns, trends, and recent activity
+      responses:
+        '200':
+          description: Live analytics payload
+        '403':
+          description: Admin role required
+  /dashboard/customer:
+    get:
+      tags: [Dashboards]
+      summary: Customer-scoped request metrics and recent updates
+      responses:
+        '200':
+          description: Scoped customer metrics
+  /categories:
+    get:
+      tags: [Categories]
+      summary: List service categories
+      responses:
+        '200':
+          description: List of categories
+    post:
+      tags: [Categories]
+      summary: Create a category (Admin only)
+      responses:
+        '201':
+          description: Created
+  /categories/{id}:
+    patch:
+      tags: [Categories]
+      summary: Update category details or active status (Admin only)
+      responses:
+        '200':
+          description: Updated
+    delete:
+      tags: [Categories]
+      summary: Delete unused category (Admin only)
+      responses:
+        '204':
+          description: Deleted
+        '409':
+          description: Category has linked requests
+  /notifications:
+    get:
+      tags: [Notifications]
+      summary: List notifications and unread count for authenticated user
+      responses:
+        '200':
+          description: Notifications retrieved
+  /notifications/read-all:
+    patch:
+      tags: [Notifications]
+      summary: Mark all notifications as read
+      responses:
+        '200':
+          description: All marked read
+  /notifications/{id}/read:
+    patch:
+      tags: [Notifications]
+      summary: Mark a single notification as read
+      responses:
+        '200':
+          description: Marked read
+  /users/admins:
+    get:
+      tags: [User Management]
+      summary: List active administrators for request assignment (Admin only)
+      responses:
+        '200':
+          description: List of administrators
+  /users/customers:
+    get:
+      tags: [User Management]
+      summary: Search customer directory with ticket counts (Admin only)
+      responses:
+        '200':
+          description: List of customers
+  /users/customers/{id}/status:
+    patch:
+      tags: [User Management]
+      summary: Activate or deactivate a customer account (Admin only)
+      responses:
+        '200':
+          description: Customer account status updated
