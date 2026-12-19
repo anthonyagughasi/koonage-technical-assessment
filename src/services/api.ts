@@ -60,11 +60,19 @@ async function apiRequest<T>(
     reqHeaders.set('Authorization', `Bearer ${inMemoryBearerToken}`);
   }
 
-  const response = await fetch(`/api/v1${path}`, {
-    ...rest,
-    headers: reqHeaders,
-    credentials: 'include',
-  });
+  let response: Response;
+  try {
+    response = await fetch(`/api/v1${path}`, {
+      ...rest,
+      headers: reqHeaders,
+      credentials: 'include',
+    });
+  } catch {
+    throw new ApiError(
+      0,
+      'Unable to reach the server. Please check your connection and try again.'
+    );
+  }
 
   if (response.status === 204) {
     return undefined as T;
@@ -86,10 +94,25 @@ async function apiRequest<T>(
       if (onUnauthorizedCallback) onUnauthorizedCallback();
     }
     const errPayload = payload as ApiErrorPayload | null;
+    let fallbackMessage = `Request failed (HTTP ${response.status}). Please try again.`;
+    if (response.status === 502 || response.status === 503 || response.status === 504) {
+      fallbackMessage =
+        'The server is temporarily unavailable. Please wait a moment and try again.';
+    } else if (response.status === 405) {
+      fallbackMessage =
+        'This server is not accepting API requests (HTTP 405). Please ensure the backend server is running.';
+    }
     throw new ApiError(
       response.status,
-      errPayload?.message || 'Request failed. Please try again.',
+      errPayload?.message || fallbackMessage,
       errPayload?.errors || []
+    );
+  }
+
+  if (!payload || !('data' in payload)) {
+    throw new ApiError(
+      response.status,
+      'Received an unexpected response from the server. Please try again.'
     );
   }
 

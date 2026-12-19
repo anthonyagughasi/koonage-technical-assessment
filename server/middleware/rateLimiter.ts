@@ -1,4 +1,4 @@
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { env } from '../config/env';
 
 const noopMiddleware = (_req: unknown, _res: unknown, next: () => void) => next();
@@ -10,6 +10,7 @@ export const authRateLimiter = env.isTest
       max: 40,
       standardHeaders: true,
       legacyHeaders: false,
+      validate: { trustProxy: false, xForwardedForHeader: false },
       message: {
         success: false,
         message: 'Too many authentication attempts. Please wait a few minutes and try again.',
@@ -24,6 +25,7 @@ export const apiRateLimiter = env.isTest
       max: 240,
       standardHeaders: true,
       legacyHeaders: false,
+      validate: { trustProxy: false, xForwardedForHeader: false },
       message: {
         success: false,
         message: 'Rate limit exceeded. Please slow down and retry shortly.',

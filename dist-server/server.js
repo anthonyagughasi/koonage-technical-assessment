@@ -1340,13 +1340,14 @@ function resetPassword(req, res) {
 }
 
 // server/middleware/rateLimiter.ts
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 var noopMiddleware = (_req, _res, next) => next();
 var authRateLimiter = env.isTest ? noopMiddleware : rateLimit({
   windowMs: 15 * 60 * 1e3,
   max: 40,
   standardHeaders: true,
   legacyHeaders: false,
+  validate: { trustProxy: false, xForwardedForHeader: false },
   message: {
     success: false,
     message: "Too many authentication attempts. Please wait a few minutes and try again.",
@@ -1358,6 +1359,7 @@ var apiRateLimiter = env.isTest ? noopMiddleware : rateLimit({
   max: 240,
   standardHeaders: true,
   legacyHeaders: false,
+  validate: { trustProxy: false, xForwardedForHeader: false },
   message: {
     success: false,
     message: "Rate limit exceeded. Please slow down and retry shortly.",
@@ -2825,6 +2827,7 @@ function createApp() {
     helmet({
       contentSecurityPolicy: false,
       crossOriginEmbedderPolicy: false,
+      crossOriginResourcePolicy: false,
       frameguard: false
     })
   );

@@ -124,11 +124,21 @@ export function LoginPage() {
       showToast('Account created. Welcome to Koonage ServiceDesk.', 'success');
       navigate('/dashboard', { replace: true });
     } catch (err) {
-      setServerError(
-        err instanceof ApiError
-          ? err.message
-          : 'Unable to create your account. Please try again.'
-      );
+      if (err instanceof ApiError) {
+        for (const detail of err.errors) {
+          if (
+            detail.field === 'full_name' ||
+            detail.field === 'email' ||
+            detail.field === 'company' ||
+            detail.field === 'password'
+          ) {
+            registerForm.setError(detail.field, { message: detail.message });
+          }
+        }
+        setServerError(err.message);
+      } else {
+        setServerError('Unable to create your account. Please try again.');
+      }
     }
   };
 
